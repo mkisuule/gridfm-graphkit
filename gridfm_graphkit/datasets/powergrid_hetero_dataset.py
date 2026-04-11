@@ -10,6 +10,19 @@ from typing import Optional, Callable
 from torch_geometric.data import HeteroData
 from gridfm_graphkit.datasets.globals import VA_H, PG_H
 
+#####################
+def _optional_cols(df, cols, default_value):
+    """
+    Return a list of columns guaranteed to exist in df.
+    Missing columns are created and filled with the corresponding default value.
+    """
+    if len(default_value) < len(cols):
+        raise ValueError(f"default_value has length {len(default_value)} but cols has length {len(cols)}")
+    for i, col in enumerate(cols):
+        if col not in df.columns:
+            df[col] = default_value[i]
+    return cols
+#####################
 
 class HeteroGridDatasetDisk(Dataset):
     """
@@ -108,6 +121,12 @@ class HeteroGridDatasetDisk(Dataset):
             "vn_kv",
         ]
 
+        #####################
+        # Optional VLD bus input columns
+        vld_bus_input_features = _optional_cols(bus_data,["bus_base_status", "bus_contingency"],default_value=[1.0, 0.0])
+        bus_features = bus_features + vld_bus_input_features
+        #####################
+
         gen_features = [
             "p_mw",
             "min_p_mw",
@@ -119,6 +138,13 @@ class HeteroGridDatasetDisk(Dataset):
         ]
 
         common_branch_features = ["tap", "ang_min", "ang_max", "rate_a", "br_status"]
+
+        #####################
+        # Optional VLD branch topology columns
+        vld_branch_features = _optional_cols(branch_data,["branch_base_status", "branch_contingency"], default_value=[1.0, 0.0])
+        common_branch_features = common_branch_features + vld_branch_features
+        #####################
+
         forward_branch_features = [
             "pf",
             "qf",
@@ -135,6 +161,11 @@ class HeteroGridDatasetDisk(Dataset):
             "Ytf_r",
             "Ytf_i",
         ] + common_branch_features
+
+        #####################
+        # Optional VLD target column on bus.y
+        vld_bus_target_features = _optional_cols(bus_data,["bus_status_target"],default_value=[1.0])
+        #####################
 
         # Group by scenario
         bus_groups = bus_data.groupby("scenario")
@@ -165,7 +196,20 @@ class HeteroGridDatasetDisk(Dataset):
             data["gen"].x = torch.tensor(gen_df[gen_features].values, dtype=torch.float)
             gen_df["gen_index"] = gen_df.index  # Use actual index as generator ID
 
-            data["bus"].y = data["bus"].x[:, : (VA_H + 1)].clone()
+            #####################
+            #data["bus"].y = data["bus"].x[:, : (VA_H + 1)].clone()
+            # Append the optional VLD target column.
+            bus_y_base = torch.tensor(
+                bus_df[["Pd", "Qd", "Qg", "Vm", "Va"]].values,
+                dtype=torch.float,
+            )
+            bus_y_vld = torch.tensor(
+                bus_df[vld_bus_target_features].values,
+                dtype=torch.float,
+            )
+            data["bus"].y = torch.cat([bus_y_base, bus_y_vld], dim=1)
+            #####################
+
             data["gen"].y = data["gen"].x[:, : (PG_H + 1)].clone()
 
             # Bus-Bus edges

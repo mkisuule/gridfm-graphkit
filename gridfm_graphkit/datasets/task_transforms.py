@@ -4,11 +4,17 @@ from gridfm_graphkit.datasets.transforms import (
     RemoveInactiveGenerators,
     ApplyMasking,
     LoadGridParamsFromPath,
+    ###################
+    RemoveInactiveBranchesKeepTopology,
+    ###################
 )
 from gridfm_graphkit.datasets.masking import (
     AddOPFHeteroMask,
     AddPFHeteroMask,
     SimulateMeasurements,
+    ###################
+    AddVLDHeteroMask,
+    ###################
 )
 from gridfm_graphkit.io.registries import TRANSFORM_REGISTRY
 
@@ -55,3 +61,20 @@ class StateEstimationTransforms(Compose):
 
         # Pass the list of transforms to Compose
         super().__init__(transforms)
+
+############################
+@TRANSFORM_REGISTRY.register("VoltageLossDetection")
+class VoltageLossDetectionTransforms(Compose):
+    def __init__(self, args):
+        transforms = []
+
+        if hasattr(args.task, "grid_path"):
+            transforms.append(LoadGridParamsFromPathVLD(args))
+
+        transforms.append(RemoveInactiveBranchesKeepTopology())
+        transforms.append(RemoveInactiveGenerators())
+        transforms.append(AddVLDHeteroMask())
+        transforms.append(ApplyMasking(args=args))
+
+        super().__init__(transforms)
+##########################
